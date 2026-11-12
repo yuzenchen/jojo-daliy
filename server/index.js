@@ -126,7 +126,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS push_subs (
   sub        TEXT NOT NULL,
   created_at TEXT NOT NULL
 )`);
-// 已通知的（項目 id + 到期日）：同一週期只提醒一次，更新日期後的新週期會再提醒
+// 已通知的（項目 id + 到期日 + 階段）：每個階段只提醒一次，更新日期後的新週期會再提醒
+// （舊版 key 是「id|到期日」沒有階段，checkVaxDue 視同 3 天階段已送）
 db.exec("CREATE TABLE IF NOT EXISTS push_sent (k TEXT PRIMARY KEY, sent_at TEXT NOT NULL)");
 const qSubUp = db.prepare(`INSERT INTO push_subs (endpoint, sub, created_at) VALUES (?, ?, ?)
   ON CONFLICT(endpoint) DO UPDATE SET sub = excluded.sub`);
@@ -135,12 +136,15 @@ const qSubAll = db.prepare("SELECT endpoint, sub FROM push_subs");
 const qSentGet = db.prepare("SELECT k FROM push_sent WHERE k = ?");
 const qSentUp = db.prepare("INSERT OR REPLACE INTO push_sent (k, sent_at) VALUES (?, ?)");
 
+// TTL 1 天（手機離線也能等到上線再收）；high urgency 避免 iPhone 低電量時被延後
+const PUSH_OPTS = { TTL: 86400, urgency: "high" };
+
 async function pushToAll(payload) {
   const body = JSON.stringify(payload);
   let sent = 0, removed = 0;
   for (const row of qSubAll.all()) {
     try {
-      await webpush.sendNotification(JSON.parse(row.sub), body);
+      await webpush.sendNotification(JSON.parse(row.sub), body, PUSH_OPTS);
       sent++;
     } catch (e) {
       // 410/404 = 訂閱已失效（使用者關通知或換瀏覽器），清掉
@@ -153,26 +157,50 @@ async function pushToAll(payload) {
 
 const localDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
+// 分段提醒：相對到期日的天數（正＝還有幾天，負＝已逾期幾天）。逾期超過 7 天就不再推，App 健康頁會顯示逾期
+const VAX_STAGES = [3, 1, 0, -1, -3, -7];
+
+// 純函式：此刻（now）這筆疫苗/驅蟲該送哪個階段的提醒；不該送回 null。
+// 只看「今天剛好是某階段」，錯過的舊階段不補送；只在當地 9:00–21:59 送。
+function vaxReminderFor(v, now = new Date()) {
+  if (!v?.date || !v?.cycleDays) return null;
+  const h = now.getHours();
+  if (h < 9 || h > 21) return null;
+  const m = String(v.date).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const cycle = Math.round(Number(v.cycleDays));
+  if (!m || !(cycle > 0)) return null;
+  // 自己用年月日組本地日期（new Date("YYYY-MM-DD") 會被當 UTC 午夜）；日數溢位由 Date 自動跨月
+  const due = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + cycle);
+  // 日曆日差：兩邊都換成 UTC 午夜的整數天，不受時間與時區影響
+  const dayNo = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+  const stage = dayNo(due) - dayNo(now);
+  if (!VAX_STAGES.includes(stage)) return null;
+  const md = `${due.getMonth() + 1}/${due.getDate()}`;
+  const body = stage === 3 ? `「${v.name}」還有 3 天到期（${md}）`
+    : stage === 1 ? `「${v.name}」明天到期（${md}）`
+    : stage === 0 ? `「${v.name}」今天到期！（${md}）`
+    : `「${v.name}」已逾期 ${-stage} 天（應於 ${md}），記得補上並在 App 更新日期`;
+  return { stage, dueDay: localDay(due), body };
+}
+
 function checkVaxDue() {
   try {
     const row = qGet.get("jojo:medical");
     if (!row) return;
     const med = JSON.parse(row.value);
+    const now = new Date();
     for (const v of med.vax || []) {
-      if (!v?.date || !v?.cycleDays) continue;
-      const due = new Date(new Date(v.date).getTime() + v.cycleDays * 86400000);
-      const daysLeft = Math.round((due - Date.now()) / 86400000);
-      if (daysLeft > 3 || daysLeft < 0) continue;
-      const k = `${v.id}|${localDay(due)}`;
+      const r = vaxReminderFor(v, now);
+      if (!r) continue;
+      const k = `${v.id}|${r.dueDay}|${r.stage}`;
       if (qSentGet.get(k)) continue;
-      const dueStr = `${due.getMonth() + 1}/${due.getDate()}`;
-      pushToAll({
-        title: "JOJO 疫苗/驅蟲提醒",
-        body: daysLeft === 0 ? `「${v.name}」今天（${dueStr}）到期！` : `「${v.name}」還有 ${daysLeft} 天到期（${dueStr}）`,
-      }).then((r) => {
-        // 還沒有任何訂閱時不標記，之後有人訂閱了會補通知
-        if (r.sent > 0) qSentUp.run(k, new Date().toISOString());
-      });
+      // 舊版 key（沒有階段）＝舊邏輯那唯一一次提醒，視同 3 天階段已送
+      if (r.stage === 3 && qSentGet.get(`${v.id}|${r.dueDay}`)) continue;
+      pushToAll({ title: "JOJO 疫苗/驅蟲提醒", body: r.body }).then((res) => {
+        console.log(`[vax-push] ${v.name} stage=${r.stage} due=${r.dueDay} sent=${res.sent}/${res.total + res.removed} removed=${res.removed}`);
+        // 還沒有任何訂閱時不標記，之後有人訂閱了（同一天內）會補通知
+        if (res.sent > 0) qSentUp.run(k, new Date().toISOString());
+      }).catch((e) => console.error("vax push failed:", e.message));
     }
   } catch (e) { console.error("vax check failed:", e.message); }
 }
@@ -341,7 +369,7 @@ createServer(async (req, res) => {
         const row = qSubAll.all().find((r) => r.endpoint === b.endpoint);
         if (!row) return send(res, 404, { error: "not subscribed" });
         try {
-          await webpush.sendNotification(JSON.parse(row.sub), payload);
+          await webpush.sendNotification(JSON.parse(row.sub), payload, PUSH_OPTS);
           return send(res, 200, { ok: true, sent: 1 });
         } catch (e) {
           if (e.statusCode === 404 || e.statusCode === 410) qSubDel.run(row.endpoint);
