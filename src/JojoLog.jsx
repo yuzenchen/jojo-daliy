@@ -194,7 +194,7 @@ function PushSetup({ flash }) {
   return (
     <div className="inlineForm">
       <p className="formHint">
-        疫苗／驅蟲剩 3 天內到期時推播提醒（本裝置）。
+        疫苗／驅蟲到期前 3 天、前 1 天、當天，以及逾期時推播提醒（本裝置）。
         {state === "unsupported" && " 此環境不支援：請用 https 網址開啟；iPhone 需 iOS 16.4+ 並先「加入主畫面」。"}
         {state === "denied" && " 你先前拒絕了通知權限，要到瀏覽器設定裡重新允許。"}
       </p>
@@ -270,7 +270,7 @@ function AvatarForm({ prof, onSave }) {
   };
 
   return (
-    <>
+    <div className="inlineForm">
       <p className="formHint">
         挑一張 JOJO 的照片當頭像（全家都看得到，App 圖示與通知也會用它）。會自動置中裁成正方形。
       </p>
@@ -284,7 +284,7 @@ function AvatarForm({ prof, onSave }) {
       {prof?.avatar && (
         <button className="ghost" onClick={() => onSave(null)}>恢復預設像素狗</button>
       )}
-    </>
+    </div>
   );
 }
 
@@ -2397,6 +2397,19 @@ html, body{margin:0; padding:0; background:#171310;}
   color:var(--tx); color-scheme:dark;}
 .input:focus{outline:none; box-shadow:0 0 0 2px var(--acc);}
 .input::placeholder{color:var(--tx3);}
+.input[type="date"], .input[type="datetime-local"], .input[type="time"], .qsTimeInput{
+  -webkit-appearance:none; appearance:none; display:block; width:100%; max-width:100%; min-width:0;
+  box-sizing:border-box; min-height:44px; text-align:left;}
+.input[type="date"]::-webkit-date-and-time-value,
+.input[type="datetime-local"]::-webkit-date-and-time-value,
+.input[type="time"]::-webkit-date-and-time-value,
+.qsTimeInput::-webkit-date-and-time-value{text-align:left; margin:0;}
+.lab > .input{margin-top:4px;}
+.input[type="file"]{padding:8px 10px; font-size:13px; color:var(--tx2);}
+.input[type="file"]::file-selector-button{border:none; border-radius:999px; background:rgba(245,234,216,.1);
+  color:var(--tx); padding:7px 14px; margin-right:10px; font:inherit; font-size:13px; cursor:pointer;}
+.input[type="file"]::-webkit-file-upload-button{border:none; border-radius:999px; background:rgba(245,234,216,.1);
+  color:var(--tx); padding:7px 14px; margin-right:10px; font:inherit; font-size:13px; cursor:pointer;}
 .primary{width:100%; background:var(--acc); color:var(--bg); border-radius:999px; padding:13px;
   font-size:14px; font-weight:700;}
 .primary:hover{background:var(--accHov);}
