@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { storage } from "./lib/storage";
 import { classifyVoice, draftFor } from "./lib/voice";
+import { analyzeStoolFood } from "./lib/stool";
 
 /* ============ 資料鍵 ============ */
 const K = {
@@ -193,11 +194,12 @@ function PushSetup({ flash }) {
 
   return (
     <div className="inlineForm">
-      <p className="formHint">
-        疫苗／驅蟲到期前 3 天、前 1 天、當天，以及逾期時推播提醒（本裝置）。
-        {state === "unsupported" && " 此環境不支援：請用 https 網址開啟；iPhone 需 iOS 16.4+ 並先「加入主畫面」。"}
-        {state === "denied" && " 你先前拒絕了通知權限，要到瀏覽器設定裡重新允許。"}
-      </p>
+      {(state === "unsupported" || state === "denied") && (
+        <p className="formHint">
+          {state === "unsupported" && "此環境不支援：請用 https 網址開啟；iPhone 需 iOS 16.4+ 並先「加入主畫面」。"}
+          {state === "denied" && "你先前拒絕了通知權限，要到瀏覽器設定裡重新允許。"}
+        </p>
+      )}
       {state === "off" && <button className="primary" disabled={busy} onClick={enable}>🔔 開啟到期通知</button>}
       {state === "on" && (
         <>
@@ -228,7 +230,7 @@ function MeQuickEdit({ me, onSave }) {
   const dirty = v.trim() && v.trim() !== me;
   return (
     <div className="inlineForm">
-      <label className="lab">我的名字（記錄者標記，只影響之後的新紀錄）
+      <label className="lab">我的名字
         <input className="input" value={v} maxLength={8} onChange={(e) => setV(e.target.value)} />
       </label>
       {dirty && <button className="primary" onClick={() => onSave(v.trim())}>儲存名字</button>}
@@ -242,7 +244,7 @@ function ProfileQuickEdit({ prof, onSave }) {
   const dirty = birth !== (prof?.birth || "") || String(goalKg) !== String(prof?.goalKg ?? "");
   return (
     <div className="inlineForm">
-      <label className="lab">生日（或到家日）
+      <label className="lab">生日
         <input className="input" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} />
       </label>
       <label className="lab">目標體重（公斤）
@@ -271,9 +273,6 @@ function AvatarForm({ prof, onSave }) {
 
   return (
     <div className="inlineForm">
-      <p className="formHint">
-        挑一張 JOJO 的照片當頭像（全家都看得到，App 圖示與通知也會用它）。會自動置中裁成正方形。
-      </p>
       <input className="input" type="file" accept="image/*" onChange={onFile} />
       {picked && (
         <>
@@ -687,7 +686,7 @@ export default function JojoLog() {
         </div>
         {wx && (
           <div className={wx.temp >= 32 ? "wxLine hot" : "wxLine"}>
-            <span>📍</span> 板橋 {wx.temp}°C・濕度 {wx.humidity}%{wx.temp >= 32 ? "（高溫注意）" : ""}
+            <span>📍</span> 板橋 {wx.temp}°C・濕度 {wx.humidity}%
           </div>
         )}
       </section>
@@ -818,7 +817,6 @@ export default function JojoLog() {
             }} />
             <PushSetup flash={flash} />
             <div className="inlineForm">
-              <p className="formHint">把全部紀錄匯出到 Google 試算表（覆蓋更新，設定方式見 README）。</p>
               <button className="primary" onClick={async () => {
                 flash("📤 匯出中…");
                 try {
@@ -864,7 +862,6 @@ function NameSetup({ onDone }) {
   return (
     <div className="setup">
       <h1 className="setupTitle">你是誰？</h1>
-      <p className="setupHint">每筆紀錄都會標記記錄者，家人才知道飯餵過沒有。</p>
       <input className="input" value={v} onChange={(e) => setV(e.target.value)} placeholder="例如：媽、阿哲" maxLength={8} />
       <button className="primary" disabled={!v.trim()} onClick={() => onDone(v.trim())}>開始</button>
     </div>
@@ -877,7 +874,7 @@ function ProfileSetup({ onDone }) {
     <div className="setup">
       <h1 className="setupTitle">JOJO 的基本資料</h1>
       <label className="lab">名字<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-      <label className="lab">生日（或到家日）<input className="input" type="date" value={f.birth} onChange={(e) => setF({ ...f, birth: e.target.value })} /></label>
+      <label className="lab">生日<input className="input" type="date" value={f.birth} onChange={(e) => setF({ ...f, birth: e.target.value })} /></label>
       <label className="lab">品種<input className="input" value={f.breed} onChange={(e) => setF({ ...f, breed: e.target.value })} placeholder="米克斯" /></label>
       <label className="lab">目標體重（公斤）<input className="input" type="number" step="0.1" value={f.goalKg} onChange={(e) => setF({ ...f, goalKg: e.target.value })} placeholder="12.5" /></label>
       <button className="primary" onClick={() => onDone({ ...f, goalKg: Number(f.goalKg) || null, skills: {} })}>建立</button>
@@ -891,7 +888,7 @@ function Row({ children }) { return <div className="row">{children}</div>; }
 /** 記錄時間欄：留空＝現在。回傳給表單的是 datetime-local 字串。 */
 function TimePick({ value, onChange }) {
   return (
-    <label className="lab">時間（留空＝現在，可補記過去）
+    <label className="lab">時間
       <input className="input" type="datetime-local" value={value}
         onChange={(e) => onChange(e.target.value)} />
     </label>
@@ -1203,7 +1200,7 @@ function TimeGroupCard({ items, onMenu, onCopy, onReorder }) {
 
 function TodayGroups({ logs, onMenu, onCopy, onReorder }) {
   if (!logs.length)
-    return <Empty text="今天還沒有紀錄。用下方按鈕記第一筆；過去的紀錄到「月曆」點日期查看。" />;
+    return <Empty text="今天還沒有紀錄。" />;
   const groups = [];
   logs.forEach((r) => {
     const g = groups[groups.length - 1];
@@ -1218,7 +1215,6 @@ function TodayGroups({ logs, onMenu, onCopy, onReorder }) {
           <TimeGroupCard items={g.items} onMenu={onMenu} onCopy={onCopy} onReorder={onReorder} />
         </div>
       ))}
-      <div className="pressHint">點 ⋯ 或長壓可編輯／刪除；3 分鐘內的紀錄可拖拉調整順序</div>
     </>
   );
 }
@@ -1399,7 +1395,7 @@ function QuickSheet({ q, onSave, onClose, extraChips, onAddChip, onDelChip }) {
         {cfg.seg2 && segRow(cfg.seg2Name, cfg.seg2, cfg.customSeg2, g2)}
         {cfg.chips && (
           <>
-            <div className="qsField">{cfg.chipsName}（可複選、可跳過）</div>
+            <div className="qsField">{cfg.chipsName}</div>
             <div className="qsChipRow">
               {chipOpts.map((c) => (
                 <button key={c}
@@ -1423,7 +1419,7 @@ function QuickSheet({ q, onSave, onClose, extraChips, onAddChip, onDelChip }) {
                 </div>
                 {(extraChips || []).length > 0 && onDelChip && (
                   <>
-                    <div className="qsField mgHint">自訂項目（移除只是拿掉選項，已記錄的內容不會變）</div>
+                    <div className="qsField mgHint">自訂項目</div>
                     <div className="qsChipRow">
                       {extraChips.map((c) => (
                         <ChipDel key={c} label={c} onDel={() => onDelChip(c)} />
@@ -1437,7 +1433,7 @@ function QuickSheet({ q, onSave, onClose, extraChips, onAddChip, onDelChip }) {
         )}
         <textarea ref={noteRef} className="qsNote qsNoteArea" rows={1} value={note}
           onChange={(e) => setNote(e.target.value)} onFocus={caretToEnd} placeholder="備註⋯" />
-        <div className="qsField">時間（留空＝現在，可補記）</div>
+        <div className="qsField">時間</div>
         <input className="qsNote qsTimeInput" type="datetime-local" value={at}
           placeholder="例：上午 09:30" onChange={(e) => setAt(e.target.value)} />
         <button className="qsSave" disabled={g1.empty || g2.empty}
@@ -1512,7 +1508,6 @@ function VoiceSheet({ onSubmit, onClose }) {
           <span className="qsTitle">語音記錄</span>
           <span className="qsNow">{listening ? "聆聽中…" : "已停止"}</span>
         </div>
-        <div className="qsField">說完按「確認記錄」，文字可以直接修改</div>
         <textarea className="qsNote voiceText" rows={3} value={full}
           onChange={(e) => { setText(e.target.value); setInterim(""); }}
           placeholder="例：剛剛餵了晚餐雞肉／帶去散步三十分鐘" />
@@ -1553,11 +1548,7 @@ function TempForm({ med, initial, onSave }) {
   const [date, setDate] = useState(initial?.date || today());
   return (
     <>
-      {!initial && (
-        <p className="formHint">
-          {last ? `上次 ${last.c}°C（${last.date}）。` : ""}狗狗正常體溫約 {TEMP_LO}–{TEMP_HI}°C。
-        </p>
-      )}
+      {!initial && last && <p className="formHint">上次 {last.c}°C（{last.date}）</p>}
       <label className="lab">日期<input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       <input className="input" type="number" step="0.1" value={c} onChange={(e) => setC(e.target.value)} placeholder="°C，例如 38.5" />
       <button className="primary" disabled={!c || !date} onClick={() => onSave({ date, c: Number(c) })}>
@@ -1575,7 +1566,6 @@ function CondForm({ onSubmit }) {
   const [at, setAt] = useState("");
   return (
     <>
-      <p className="formHint">記今天的整體狀況；異常時的細節寫在備註，回診給獸醫看很有用。</p>
       <Row>
         {["正常", "皮膚搔癢", "食慾不振", "精神不佳", "嘔吐", "咳嗽"].map((s) => (
           <button key={s} className="opt"
@@ -1583,8 +1573,8 @@ function CondForm({ onSubmit }) {
         ))}
       </Row>
       <input className="input" value={custom} onChange={(e) => setCustom(e.target.value)}
-        placeholder="其他狀況（自訂），例如 走路跛腳" />
-      <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="補充說明（選填）" />
+        placeholder="其他狀況" />
+      <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="補充說明" />
       <TimePick value={at} onChange={setAt} />
       {custom.trim() && (
         <button className="primary"
@@ -1613,7 +1603,6 @@ function EntryEditForm({ l, onSave }) {
 
   return (
     <div className="inlineForm">
-      {fixedVal && <p className="formHint">訓練紀錄只能改時間（技能輪數不受影響）。</p>}
       {ENTRY_OPTS[l.type] && (
         <Row>
           {ENTRY_OPTS[l.type].map((o) => (
@@ -1637,7 +1626,7 @@ function EntryEditForm({ l, onSave }) {
           placeholder={l.type === "cond" ? "狀況描述" : "名稱與劑量"} />
       )}
       {!fixedVal && (
-        <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="備註（選填）" />
+        <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="備註" />
       )}
       <label className="lab">時間
         <input className="input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
@@ -1699,17 +1688,14 @@ function EntryRow({ l, onDelete, onEdit, onOpenEdit, onCopy }) {
 const IMPORT_TYPES = {
   vax: {
     label: "疫苗/驅蟲",
-    hint: "每行一筆：名稱, 日期, 週期天數",
     example: "八合一疫苗, 2024-06-01, 365",
   },
   visit: {
     label: "就診",
-    hint: "每行一筆：日期, 醫院, 主訴, 用藥（選填）",
     example: "2024-03-02, 大安動物醫院, 皮膚過敏, 類固醇藥膏",
   },
   weight: {
     label: "體重",
-    hint: "每行一筆：日期, 公斤",
     example: "2024-05-01, 12.3",
   },
 };
@@ -1777,7 +1763,6 @@ function ImportForm({ med, onImport }) {
             onClick={() => { setType(k); setText(""); }}>{m.label}</button>
         ))}
       </Row>
-      <p className="formHint">{meta.hint}<br />例：{meta.example}</p>
       <textarea className="input importBox" rows={5} value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={meta.example} />
@@ -1801,6 +1786,177 @@ function ImportForm({ med, onImport }) {
         匯入 {fresh.length} 筆{dups > 0 ? `（略過重複 ${dups} 筆）` : ""}
       </button>
     </div>
+  );
+}
+
+/* ============ 健康：便便與飲食 ============ */
+const ST_RANGES = [["30", "近 30 天"], ["90", "近 90 天"], ["all", "全部"]];
+const WEEKDAY = "日一二三四五六";
+/** "YYYY-MM-DD" → "M/D" */
+const stMd = (key) => { const [, m, d] = key.split("-").map(Number); return `${m}/${d}`; };
+/** "YYYY-MM-DD" → "M/D（週X）" */
+const stMdw = (key) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return `${m}/${d}（${WEEKDAY[new Date(y, m - 1, d).getDay()]}）`;
+};
+const stFromTs = (range) => {
+  if (range === "all") return 0;
+  const n = new Date();
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate() - (range === "30" ? 29 : 89)).getTime();
+};
+const stDelta = (delta) => {
+  const n = Math.round(Math.abs(delta) * 100);
+  const text = n === 0 ? "0%" : `${delta < 0 ? "−" : "+"}${n}%`;
+  const cls = delta >= 0.15 ? "stDelta up" : delta < 0 ? "stDelta dn" : "stDelta";
+  return <span className={cls}>{text}</span>;
+};
+
+function StoolFoodView() {
+  const [open, setOpen] = useState(false);
+  const [range, setRange] = useState("90");
+  const [res, setRes] = useState(null); // { range, data } | { range, error }
+  const [allFoods, setAllFoods] = useState(false);
+  const [moreDays, setMoreDays] = useState(false);
+  const [openMeals, setOpenMeals] = useState(() => new Set());
+
+  useEffect(() => {
+    if (!open || res?.range === range) return;
+    let alive = true;
+    setRes(null);
+    (async () => {
+      try {
+        const fromTs = stFromTs(range);
+        const toTs = Date.now();
+        const rows = await storage.history(Math.max(0, fromTs - 86400000), toTs);
+        const data = analyzeStoolFood(rows, { fromTs, toTs, minDays: 5 });
+        if (alive) setRes({ range, data });
+      } catch {
+        if (alive) setRes({ range, error: true });
+      }
+    })();
+    return () => { alive = false; };
+  }, [open, range]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pickRange = (r) => {
+    if (r === range) return;
+    setRange(r);
+    setAllFoods(false);
+    setMoreDays(false);
+    setOpenMeals(new Set());
+  };
+  const toggleMeal = (k) => setOpenMeals((s) => {
+    const n = new Set(s);
+    if (n.has(k)) n.delete(k); else n.add(k);
+    return n;
+  });
+
+  const mealList = (day, meals, tag) => meals.length ? meals.map((m, i) => {
+    const k = `${day}|${tag}|${m.ts}|${i}`;
+    const on = openMeals.has(k);
+    return (
+      <div key={k} className={on ? "stMeal open" : "stMeal"} onClick={() => toggleMeal(k)}>
+        <span className="stMealTag">{m.val}</span> {m.note}
+      </div>
+    );
+  }) : <div className="stNone">沒有吃飯紀錄</div>;
+
+  const data = res && res.range === range ? res.data : null;
+  const failed = res && res.range === range && res.error;
+
+  let body = null;
+  if (failed) body = <p className="stSum">讀取失敗，請稍後再試</p>;
+  else if (!data) body = <p className="stSum">載入中…</p>;
+  else if (data.stoolDays === 0) body = <p className="stSum">這段期間沒有便便紀錄。</p>;
+  else {
+    const foods = allFoods ? data.foods : data.foods.slice(0, 10);
+    const days = moreDays ? data.diarrheaLog : data.diarrheaLog.slice(0, 5);
+    body = (
+      <>
+        <p className="stSum">
+          便便紀錄 {data.stoolDays} 天・異常 {Math.round(data.abnormalRate * 100)}%・拉肚子 {data.diarrheaDays} 天
+        </p>
+        <div className="stCard">
+          <div className="stTitle">可疑食材</div>
+          {data.foods.length === 0 ? (
+            <p className="stEmpty">還沒有吃過 5 天以上的食材。</p>
+          ) : (
+            <>
+              <div className="stRow stHead">
+                <span>食材</span><span>天數</span><span>異常</span><span>比整體</span><span>拉肚</span>
+              </div>
+              {foods.map((f) => (
+                <div className="stRow" key={f.name}>
+                  <span>{f.name}</span>
+                  <span className="stDaysN">{f.days}</span>
+                  <span>{Math.round(f.rate * 100)}%</span>
+                  <span>{stDelta(f.delta)}</span>
+                  {f.diarrhea > 0 ? <span className="stDia">{f.diarrhea}</span> : <span className="stZero">–</span>}
+                </div>
+              ))}
+              {data.foods.length > 10 && (
+                <button className="stMore" onClick={() => setAllFoods((v) => !v)}>
+                  {allFoods ? "收合 ▴" : `顯示全部 ${data.foods.length} 種 ▾`}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        <div className="stCard">
+          <div className="stTitle">拉肚子紀錄（{data.diarrheaLog.length} 天）</div>
+          {data.diarrheaLog.length === 0 ? (
+            <p className="stEmpty">這段期間沒有拉肚子。</p>
+          ) : (
+            <>
+              {days.map((d) => (
+                <div className="stDay" key={d.day}>
+                  <div className="stDayHead">
+                    <span className="stDate">{stMdw(d.day)}</span>
+                    <span className="stCount">便便 {d.stools.length} 次</span>
+                  </div>
+                  {d.stools.map((s, i) => (
+                    <div className="stStool" key={`${s.ts}-${i}`}>
+                      {fmtTime(s.ts)} {s.val}{s.note ? `・${s.note}` : ""}
+                    </div>
+                  ))}
+                  <div className="stSub">前一天 {stMd(d.prev.day)}</div>
+                  {mealList(d.day, d.prev.meals, "prev")}
+                  <div className="stSub">當天</div>
+                  {mealList(d.day, d.same.meals, "same")}
+                </div>
+              ))}
+              {data.diarrheaLog.length > 5 && (
+                <button className="stMore" onClick={() => setMoreDays((v) => !v)}>
+                  {moreDays ? "收合 ▴" : "顯示更多 ▾"}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="secHead">
+        <button className="wkToggle" aria-expanded={open} onClick={() => { if (open) setRes(null); setOpen((v) => !v); }}>
+          <span className={open ? "wkCaret open" : "wkCaret"}>▸</span>
+          <span className="dayHead">便便與飲食</span>
+        </button>
+      </div>
+      {open && (
+        <>
+          <div className="rgPills">
+            {ST_RANGES.map(([k, label]) => (
+              <button key={k} className={range === k ? "rgPill on" : "rgPill"} onClick={() => pickRange(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {body}
+        </>
+      )}
+    </>
   );
 }
 
@@ -1838,6 +1994,7 @@ function HealthView({ med, prof, logs, onSave, onAddLog }) {
   return (
     <div className="health">
       <WeekSummary logs={logs} med={med} prof={prof} />
+      <StoolFoodView />
 
       <div className="secHead">
         <h2 className="dayHead">每日狀態</h2>
@@ -1854,7 +2011,7 @@ function HealthView({ med, prof, logs, onSave, onAddLog }) {
         <button className="mini" onClick={() => setForm(form === "vax" ? null : "vax")}>＋ 新增</button>
       </div>
       {form === "vax" && <VaxForm onAdd={(v) => { onSave({ ...med, vax: [...(med.vax || []), v] }); setForm(null); }} />}
-      {!vax.length && <Empty text="把手上的疫苗紀錄補進來，之後會自動倒數。" />}
+      {!vax.length && <Empty text="還沒有疫苗紀錄。" />}
       {vax.map((v) => (
         <React.Fragment key={v.id}>
           <div className={v.left < 0 ? "vax over" : v.left < 30 ? "vax soon" : "vax"}>
@@ -1884,7 +2041,7 @@ function HealthView({ med, prof, logs, onSave, onAddLog }) {
           }} />
         </div>
       )}
-      {weights.length < 2 ? <Empty text="記滿兩筆體重就會畫出曲線。" /> : (
+      {weights.length < 2 ? <Empty text="還沒有足夠的體重紀錄。" /> : (
         <WeightChart data={weights} goal={prof?.goalKg} />
       )}
       {weights.slice(-6).reverse().map((w) => (
@@ -1922,7 +2079,7 @@ function HealthView({ med, prof, logs, onSave, onAddLog }) {
           <div className="mrow">
             <b>{t.date}</b>
             <span className={t.c < TEMP_LO || t.c > TEMP_HI ? "tempBad" : ""}>
-              {t.c}°C{(t.c < TEMP_LO || t.c > TEMP_HI) ? "（超出正常範圍）" : ""}
+              {t.c}°C
             </span>
             <span className="mrowSpace" />
             {editBtn("temp", t)}
@@ -2021,7 +2178,7 @@ function VisitForm({ onAdd, initial }) {
       <label className="lab">日期<input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
       <input className="input" value={f.clinic} onChange={(e) => setF({ ...f, clinic: e.target.value })} placeholder="醫院名稱" />
       <input className="input" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="主訴／診斷" />
-      <input className="input" value={f.med} onChange={(e) => setF({ ...f, med: e.target.value })} placeholder="用藥與劑量（選填）" />
+      <input className="input" value={f.med} onChange={(e) => setF({ ...f, med: e.target.value })} placeholder="用藥與劑量" />
       <button className="primary" disabled={!f.reason}
         onClick={() => onAdd({ ...(initial || {}), id: initial?.id || uid(), ...f,
           ...(initial?.ts ? { ts: moveTsToDate(initial.ts, f.date) } : {}) })}>
@@ -2167,8 +2324,7 @@ function CalendarView({ logs, extra = [], onDelete, onEdit, onOpenEdit, onCopy }
         </section>
       )}
       <p className="calFoot">
-        本月蓋了 <b>{full}</b> 個實心爪印（一天記滿 3 類就算）。淺色是有記但未滿 3 類。
-        點日期可查看該天的紀錄。
+        本月 <b>{full}</b> 個實心爪印
       </p>
     </div>
   );
@@ -2269,7 +2425,6 @@ html, body{margin:0; padding:0; background:#171310;}
 .lTitle{font-size:14.5px; font-weight:600; color:var(--tx);}
 .lSub{font-size:12.5px; color:var(--tx2); margin-top:1px;}
 .lBy{font-size:11.5px; color:var(--tx4); pointer-events:none;}
-.pressHint{text-align:center; font-size:10.5px; color:var(--tx4);}
 
 /* 底部快速記錄列 */
 .actionBarWrap{position:fixed; bottom:0; left:50%; transform:translateX(-50%);
@@ -2391,7 +2546,6 @@ html, body{margin:0; padding:0; background:#171310;}
 /* ===== 通用表單元素（設定/健康/月曆共用） ===== */
 .setup{background:var(--card); border-radius:22px; padding:22px; margin-top:40px;}
 .setupTitle{font-family:'Caprasimo',serif; font-size:19px; margin:0 0 6px; color:var(--tx);}
-.setupHint{font-size:13px; color:var(--tx2); line-height:1.7; margin:0 0 16px;}
 .input{width:100%; box-sizing:border-box; background:var(--inputbg); border:1px solid rgba(245,234,216,.1);
   border-radius:14px; padding:11px 13px; font-size:14px; font-family:inherit; margin-bottom:9px;
   color:var(--tx); color-scheme:dark;}
@@ -2425,6 +2579,36 @@ html, body{margin:0; padding:0; background:#171310;}
   margin-top:7px;}
 .wkCaret.open{transform:rotate(90deg);}
 .wkCard{background:var(--card); border-radius:18px; padding:6px 16px; margin-bottom:10px;}
+.rgPills{display:flex; gap:6px; margin:0 0 8px;}
+.rgPill{padding:5px 13px; border-radius:999px; background:rgba(245,234,216,.08); color:var(--tx2); font-size:12.5px;}
+.rgPill.on{background:var(--acc); color:var(--bg); font-weight:700;}
+.stSum{font-size:12.5px; color:var(--tx2); margin:0 0 10px;}
+.stCard{background:var(--card); border-radius:18px; padding:12px 14px; margin-bottom:10px;}
+.stTitle{font-weight:700; color:var(--tx); margin-bottom:4px; font-size:14px;}
+.stRow{display:grid; grid-template-columns:minmax(0,1fr) 40px 46px 56px 34px; gap:6px; align-items:center;
+  padding:7px 0; border-bottom:1px solid rgba(245,234,216,.06); font-size:13.5px;}
+.stRow > span:first-child{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.stHead{font-size:11px; color:var(--tx3); padding-top:2px;}
+.stDaysN{color:var(--tx2);}
+.stZero{color:var(--tx3);}
+.stDelta{display:inline-block; padding:1px 7px; border-radius:999px; font-size:11.5px; background:rgba(245,234,216,.08); color:var(--tx2);}
+.stDelta.up{background:rgba(198,113,57,.25); color:var(--accLt);}
+.stDelta.dn{background:rgba(122,138,94,.22); color:var(--sageLt);}
+.stDia{color:var(--accLt);}
+.stMore{display:block; width:100%; text-align:center; padding:9px 0 2px; color:var(--tx2); font-size:13px;}
+.stEmpty{color:var(--tx3); font-size:13px; margin:8px 0;}
+.stDay{padding:8px 0 10px; border-bottom:1px solid rgba(245,234,216,.06);}
+.stDay:last-of-type{border-bottom:none;}
+.stDayHead{display:flex; justify-content:space-between; align-items:baseline;}
+.stDate{color:var(--accLt); font-weight:700;}
+.stCount{color:var(--tx3); font-size:11px;}
+.stStool{color:var(--tx2); font-size:12.5px;}
+.stSub{color:var(--tx3); font-size:12px; margin:8px 0 3px;}
+.stMeal{padding-left:10px; border-left:2px solid rgba(245,234,216,.12); margin:3px 0; font-size:13px; color:var(--tx);
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; cursor:pointer;}
+.stMeal.open{display:block; -webkit-line-clamp:unset;}
+.stMealTag{color:var(--tx3); margin-right:2px;}
+.stNone{color:var(--tx3); font-size:12.5px; padding-left:10px;}
 .wkRow{display:flex; gap:12px; padding:9px 0; font-size:13.5px;
   border-bottom:1px solid rgba(245,234,216,.06);}
 .wkRow:last-child{border-bottom:none;}
